@@ -1,9 +1,9 @@
 #pragma once
 #include <CANLibrary.h>
-#include "CanObj/CanBlockInfo.hpp"
-#include "CanObj/CanBlockCfg.hpp"
-#include "CanObj/CanCtrlParam.hpp"
-#include "CanObj/CanInfoParam.hpp"
+#include <CanObj/CanBlockInfo.hpp>
+#include <CanObj/CanBlockCfg.hpp>
+#include <CanObj/CanCtrlParam.hpp>
+#include <CanObj/CanInfoParamPtr.hpp>
 #include "CANFunc.h"
 #include <DrakePinD.hpp>
 
@@ -24,18 +24,10 @@ namespace CANLib
 	
 	CanCtrlParam<uint8_t> obj_turn_mode(CAN_BASE_ID+4, SteeringRack::ChangeMode, SteeringRack::GetMode);
 	CanCtrlParam<int16_t> obj_target_angle(CAN_BASE_ID+5, SteeringRack::ChangeTarget, SteeringRack::GetTarget);
-	CanInfoParam<int16_t> obj_steering_angle_front(CAN_BASE_ID+6, 100, &SteeringRack::angleMasterInt);
-	CanInfoParam<int16_t> obj_steering_angle_rear(CAN_BASE_ID+7, 100, &SteeringRack::angleSlaveInt);
-	
-	
-	void OnSteeringRackEvent(event_type_t type)
-	{
-		obj_turn_mode.EventOk();
-		
-		return;
-	}
-	
-	
+	CanInfoParamPtr<int16_t> obj_steering_angle_front(CAN_BASE_ID+6, 100, &SteeringRack::angleMasterInt);
+	CanInfoParamPtr<int16_t> obj_steering_angle_rear(CAN_BASE_ID+7, 100, &SteeringRack::angleSlaveInt);
+
+
 	void CAN_Enable()
 	{
 		HAL_CAN_ActivateNotification(&hcan, CAN_IT_RX_FIFO0_MSG_PENDING | CAN_IT_ERROR | CAN_IT_BUSOFF | CAN_IT_LAST_ERROR_CODE);
@@ -60,6 +52,8 @@ namespace CANLib
 	inline void Setup()
 	{
 		can_rs.Init();
+
+		obj_turn_mode.SetTimerPeriod(100);
 		
 		can_manager.AddObject(obj_block_info);
 		can_manager.AddObject(obj_block_cfg);

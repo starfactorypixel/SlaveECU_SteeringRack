@@ -157,8 +157,6 @@ namespace SteeringRack
 			}
 		}
 		
-		CANLib::OnSteeringRackEvent(CANLib::EVENTTYPE_OK);
-		
 		return;
 	}
 	
