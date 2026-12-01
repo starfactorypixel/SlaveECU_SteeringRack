@@ -1,11 +1,6 @@
 #pragma once
 #include <inttypes.h>
-#include <string.h>
 #include <CUtils.h>
-#include "ConfigTypes.h"
-
-// Ядро системы настроек, общее для всех плат. Подключается в конце Config.h платы,
-// после объявления CFG_VERSION, NOR_PAGE_OFFSET, NOR_PAGE_COUNT и config_body_t
 
 extern CRC_HandleTypeDef hcrc;
 
@@ -28,15 +23,9 @@ namespace Config
 			Если config_root_t = 1 страницы, то пишем конфиг в   0 >>   1 >> .. >>    15 >>   0 ..
 			Если config_root_t = 2 страницы, то пишем конфиг в 0-1 >> 2-3 >> .. >> 14-15 >> 0-1 ..
 			Если config_root_t = 3 страницы, то пишем конфиг в 0-2 >> 3-5 >> .. >> 12-14 >> 0-2 .. ( страница 15 не используется )
-		После инкрементируем счётчик записей, обновляем поле crc32 для всей config_root_t, очищает страницы и записываем данные.
+		После инкрементируем счётчик записей, обновляем поле crc32 для всей config_root_t, очищаем страницы и записываем данные.
 		Порядок записи страниц не важен: crc32 покрывает всю config_root_t, поэтому недописанный слот не пройдёт проверку,
 			а предыдущий слот при записи не затрагивается.
-		После загрузки слота модули тела приводятся к текущей прошивке: заголовки модулей и поля, которых не знала прошивка, записавшая блок,
-			берутся из CFG_DEFAULTS. Поэтому дописанные в конец модуля поля не требуют смены CFG_VERSION (см. Config.h платы).
-			Если что-то изменилось, то crc32 не совпадёт и Loop сохранит обновлённый блок.
-		ResetUser() и ResetAll() сбрасывают настройки на значения по умолчанию (без модуля system или все). Сохранение так же выполняет Loop,
-			для немедленного сохранения - Commit().
-			Для ResetUser() в config_body_t платы обязателен модуль system.
 	*/
 
 	// Размер страницы NOR
@@ -57,7 +46,7 @@ namespace Config
 		// Флаги инициализации. CFG_FLAG_INIT - Блок инициализирован, иначе не инициализирован
 		uint8_t flag_init;
 
-		// Флаги ошибок. 0x07 - Ошибок нет, 0x00 - Блок не читается (израсходованы попытки чтения)
+		// Счётчик ошибок чтения. 0x07 - Ошибок нет, 0x00 - Блок не читается (израсходованы попытки чтения)
 		uint8_t cnt_fault;
 
 		// Версия формата конфигурации. Блок годен только при точном совпадении с CFG_VERSION
@@ -123,7 +112,8 @@ namespace Config
 	static_assert(NOR_PAGE_OFFSET + NOR_PAGE_COUNT - 1 <= SPI::flash.NOR_MAX_PAGE, "NOR page range exceeds available flash memory");
 
 
-	// Индекс последний страницы с актуальным конфигом, без учёта NOR_PAGE_OFFSET
+	// Индекс последней страницы с актуальным конфигом, без учёта NOR_PAGE_OFFSET.
+	// После _GetNextPageIdxToWriteConfig() хранит индекс следующей страницы для записи (а не текущей)
 	uint16_t global_page_idx = 0;
 
 
@@ -179,25 +169,6 @@ namespace Config
 		return;
 	}
 
-	// Приводит модули тела к текущей прошивке: заголовок модуля и поля за пределами известных записавшей блок прошивке
-	// берутся из CFG_DEFAULTS, известные поля остаются как прочитаны
-	void _UpgradeSections()
-	{
-		uint8_t *body = (uint8_t *) &config_obj.body;
-		const uint8_t *def = (const uint8_t *) &CFG_DEFAULTS;
-		for(uint16_t i = 0; i < sizeof(config_body_t); i += def[i])
-		{
-			uint8_t old_size = body[i + 1];
-			uint8_t new_size = def[i + 1];
-			uint8_t known = sizeof(section_hdr_t) + ((old_size < new_size) ? old_size : new_size);
-
-			memcpy((body + i), (def + i), sizeof(section_hdr_t));
-			memcpy((body + i + known), (def + i + known), (def[i] - known));
-		}
-
-		return;
-	}
-
 	bool _ReadConfig(uint16_t page_idx);
 	void _IncReadErrorCounter(uint16_t page_idx);
 	
@@ -244,10 +215,6 @@ namespace Config
 		if(is_found == true && _ReadConfig(cfg_page_idx) == false)
 			is_found = false;
 
-		// Новые поля модулей получают значения по умолчанию
-		if(is_found == true)
-			_UpgradeSections();
-
 		// Если первый запуск или аномалия, то загружаем значения по умолчанию и инициализируем первый блок
 		if(is_found == false)
 		{
@@ -280,7 +247,7 @@ namespace Config
 		DEBUG_LOG_TOPIC("CFG", "IncReadErrorCounter: page:%d\n", page_idx);
 
 		// Пишем поверх без очистки: в NOR биты меняются только 1 >> 0, поэтому 0x07 >> 0x03 >> 0x01 >> 0x00
-		uint32_t addr = ((page_idx + NOR_PAGE_OFFSET) * NOR_PAGE_SIZE) + offsetof(config_header_t, cnt_fault);
+		uint32_t addr = ((page_idx + NOR_PAGE_OFFSET) * NOR_PAGE_SIZE) + offsetof(config_root_t, header.cnt_fault);
 		uint8_t count_fault = config_obj.header.cnt_fault >> 1;
 		SPI::flash.WriteBytes(addr, &count_fault, 1);
 
@@ -303,26 +270,7 @@ namespace Config
 	{
 		return config_obj.body;
 	}
-	
-	// Сброс пользовательских настроек на значения по умолчанию, модуль system сохраняется.
-	// Сохранение в NOR память выполнит Loop, т.к. crc32 перестанет совпадать, или сразу Commit()
-	void ResetUser()
-	{
-		auto system = config_obj.body.system;
-		memcpy(&config_obj.body, &CFG_DEFAULTS, sizeof(config_body_t));
-		config_obj.body.system = system;
-		
-		return;
-	}
-	
-	// Сброс всех настроек, включая модуль system, на значения по умолчанию.
-	// Сохранение в NOR память выполнит Loop, т.к. crc32 перестанет совпадать, или сразу Commit()
-	void ResetAll()
-	{
-		memcpy(&config_obj.body, &CFG_DEFAULTS, sizeof(config_body_t));
-		
-		return;
-	}
+
 	
 	// Сохраняет настройки в NOR память сейчас, если они изменились (не совпадает crc32). Интервал сохранения в Loop не сбрасывается
 	inline void Commit()
@@ -335,7 +283,18 @@ namespace Config
 
 		return;
 	}
-	
+
+	// Полный сброс настроек к значениям по умолчанию (CFG_DEFAULTS) с немедленной записью в NOR память.
+	inline void Reset()
+	{
+		config_obj.header = {};
+		memcpy(&config_obj.body, &CFG_DEFAULTS, sizeof(config_body_t));
+
+		Commit();
+
+		return;
+	}
+
 	inline void Setup()
 	{
 		_FindConfigPage();
