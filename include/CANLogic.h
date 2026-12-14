@@ -77,4 +77,4 @@ namespace CANLib
 	}
 }
 
-IBlockInfoSender &BlockInfoSender = CANLib::obj_block_info;
+ICanBlockInfo &ICanBlockInfoObj = CANLib::obj_block_info;
