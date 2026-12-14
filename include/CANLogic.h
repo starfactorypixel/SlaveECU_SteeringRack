@@ -13,19 +13,18 @@ extern bool HAL_CAN_Send(can_object_id_t id, uint8_t *data, uint8_t length);
 namespace CANLib
 {
 	static constexpr uint8_t CFG_CANObjectsCount = 6;
-	static constexpr uint16_t CAN_BASE_ID = 0x01A0;
 	
 	DrakePinD can_rs({GPIOA, GPIO_PIN_15}, DrakePin::OutputOpenDrain, DrakePin::High);
 	
 	CANManager<CFG_CANObjectsCount> can_manager(&HAL_CAN_Send, &HAL_GetTick, &OnInterruptCtrl);
 	
-	CanBlockInfo obj_block_info(CAN_BASE_ID+0, OnStaticInfoReq, OnDynamicInfoReq);
-	CanBlockCfg obj_block_cfg(CAN_BASE_ID+1, OnCfgSaveReset, block_cfg_table, block_cfg_table_count);
+	CanBlockInfo obj_block_info(OnStaticInfoReq, OnDynamicInfoReq);
+	CanBlockCfg obj_block_cfg(OnCfgSaveReset, block_cfg_table, block_cfg_table_count);
 	
-	CanCtrlParam<uint8_t> obj_turn_mode(CAN_BASE_ID+4, SteeringRack::ChangeMode, SteeringRack::GetMode);
-	CanCtrlParam<int16_t> obj_target_angle(CAN_BASE_ID+5, SteeringRack::ChangeTarget, SteeringRack::GetTarget);
-	CanInfoParamPtr<int16_t> obj_steering_angle_front(CAN_BASE_ID+6, 100, &SteeringRack::angleMasterInt);
-	CanInfoParamPtr<int16_t> obj_steering_angle_rear(CAN_BASE_ID+7, 100, &SteeringRack::angleSlaveInt);
+	CanCtrlParam<uint8_t> obj_turn_mode(SteeringRack::ChangeMode, SteeringRack::GetMode);
+	CanCtrlParam<int16_t> obj_target_angle(SteeringRack::ChangeTarget, SteeringRack::GetTarget);
+	CanInfoParamPtr<int16_t> obj_steering_angle_front(100, &SteeringRack::angleMasterInt);
+	CanInfoParamPtr<int16_t> obj_steering_angle_rear(100, &SteeringRack::angleSlaveInt);
 
 
 	void CAN_Enable()
@@ -54,13 +53,15 @@ namespace CANLib
 		can_rs.Init();
 
 		obj_turn_mode.SetTimerPeriod(100);
+
+		uint16_t CAN_BASE_ID = 0x01A0;
 		
-		can_manager.AddObject(obj_block_info);
-		can_manager.AddObject(obj_block_cfg);
-		can_manager.AddObject(obj_turn_mode);
-		can_manager.AddObject(obj_target_angle);
-		can_manager.AddObject(obj_steering_angle_front);
-		can_manager.AddObject(obj_steering_angle_rear);
+		can_manager.AddObject(CAN_BASE_ID +  0, obj_block_info);
+		can_manager.AddObject(CAN_BASE_ID +  1, obj_block_cfg);
+		can_manager.AddObject(CAN_BASE_ID +  4, obj_turn_mode);
+		can_manager.AddObject(CAN_BASE_ID +  5, obj_target_angle);
+		can_manager.AddObject(CAN_BASE_ID +  6, obj_steering_angle_front);
+		can_manager.AddObject(CAN_BASE_ID +  7, obj_steering_angle_rear);
 		
 		CAN_Enable();
 		
